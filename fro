@@ -1,0 +1,208 @@
+# frontend_fin.py
+
+āimport streamlit as st
+import pandas as pd
+import backend_fin
+from datetime import date
+
+# --- Main App Title ---
+st.title("🚀 Marketing Campaign Manager")
+
+# --- Initialize Session State for Page Navigation ---
+if 'page' not in st.session_state:
+    st.session_state.page = 'dashboard'
+
+# --- Sidebar Navigation ---
+st.sidebar.title("Navigation")
+if st.sidebar.button("📊 Dashboard"):
+    st.session_state.page = 'dashboard'
+if st.sidebar.button("📝 Campaign Management"):
+    st.session_state.page = 'campaigns'
+if st.sidebar.button("👥 Customer Segmentation"):
+    st.session_state.page = 'customers'
+if st.sidebar.button("📈 Business Insights"):
+    st.session_state.page = 'insights'
+
+# --- Dashboard Page ---
+if st.session_state.page == 'dashboard':
+    st.header("Real-Time Dashboard")
+    st.write("View key performance metrics for your active campaigns.")
+
+    campaigns = backend_fin.read_campaigns()
+    if campaigns:
+        st.subheader("Active Campaigns")
+        for campaign in campaigns:
+            campaign_id, name, budget, start_date, end_date, description, channels = campaign
+            
+            # Check if campaign is active
+            if start_date <= date.today() <= end_date:
+                with st.expander(f"**{name}**"):
+                    st.write(f"**Budget:** ${budget}")
+                    st.write(f"**Dates:** {start_date} to {end_date}")
+                    st.write(f"**Channels:** {', '.join(channels)}")
+                    
+                    st.subheader("Performance Metrics")
+                    performance_data = backend_fin.read_performance_data(campaign_id)
+                    
+                    if performance_data:
+                        df = pd.DataFrame(performance_data, columns=["Record Date", "Emails Sent", "Emails Opened", "Emails Clicked"])
+                        st.dataframe(df)
+
+                        total_sent = df["Emails Sent"].sum()
+                        total_opened = df["Emails Opened"].sum()
+                        total_clicked = df["Emails Clicked"].sum()
+                        
+                        open_rate = (total_opened / total_sent) * 100 if total_sent > 0 else 0
+                        click_through_rate = (total_clicked / total_opened) * 100 if total_opened > 0 else 0
+                        
+                        col1, col2, col3 = st.columns(3)
+                        col1.metric("Emails Sent", total_sent)
+                        col2.metric("Open Rate", f"{open_rate:.2f}%")
+                        col3.metric("Click-Through Rate", f"{click_through_rate:.2f}%")
+                    else:
+                        st.info("No performance data available yet.")
+                    
+                    with st.form(key=f"performance_form_{campaign_id}"):
+                        st.subheader("Record New Performance Data")
+                        sent = st.number_input("Emails Sent", min_value=0, step=1, key=f"sent_{campaign_id}")
+                        opened = st.number_input("Emails Opened", min_value=0, max_value=sent, step=1, key=f"opened_{campaign_id}")
+                        clicked = st.number_input("Emails Clicked", min_value=0, max_value=opened, step=1, key=f"clicked_{campaign_id}")
+                        if st.form_submit_button("Record Data"):
+                            backend_fin.create_performance_record(campaign_id, sent, opened, clicked)
+                            st.success("Performance data recorded successfully!")
+                            st.experimental_rerun()
+    else:
+        st.info("No campaigns found. Please create one on the 'Campaign Management' page.")
+
+
+# --- Campaign Management Page ---
+if st.session_state.page == 'campaigns':
+    st.header("📝 Campaign Management")
+    
+    st.subheader("Create a New Campaign")
+    with st.form(key="create_campaign_form"):
+        name = st.text_input("Campaign Name", max_chars=255)
+        budget = st.number_input("Budget", min_value=0.0, format="%.2f")
+        col1, col2 = st.columns(2)
+        start_date = col1.date_input("Start Date", date.today())
+        end_date = col2.date_input("End Date")
+        description = st.text_area("Description")
+        channels_str = st.text_input("Marketing Channels (comma-separated)", "email, social media, paid ads")
+        
+        if st.form_submit_button("Create Campaign"):
+            channels = [c.strip() for c in channels_str.split(',')]
+            if name and start_date <= end_date:
+                backend_fin.create_campaign(name, budget, start_date, end_date, description, channels)
+                st.success(f"Campaign '{name}' created successfully!")
+                st.experimental_rerun()
+            else:
+                st.error("Please ensure the name is not empty and the end date is after the start date.")
+
+    st.subheader("Manage Existing Campaigns")
+    campaigns = backend_fin.read_campaigns()
+    if campaigns:
+        for campaign in campaigns:
+            campaign_id, name, budget, start_date, end_date, description, channels = campaign
+            with st.expander(f"**{name}**"):
+                st.write(f"**Budget:** ${budget}")
+                st.write(f"**Dates:** {start_date} to {end_date}")
+                st.write(f"**Channels:** {', '.join(channels)}")
+                
+                with st.form(key=f"edit_campaign_form_{campaign_id}"):
+                    st.subheader("Edit Campaign")
+                    edit_name = st.text_input("Name", value=name, key=f"edit_name_{campaign_id}")
+                    edit_budget = st.number_input("Budget", value=float(budget), format="%.2f", key=f"edit_budget_{campaign_id}")
+                    col_edit1, col_edit2 = st.columns(2)
+                    edit_start_date = col_edit1.date_input("Start Date", value=start_date, key=f"edit_start_{campaign_id}")
+                    edit_end_date = col_edit2.date_input("End Date", value=end_date, key=f"edit_end_{campaign_id}")
+                    edit_description = st.text_area("Description", value=description, key=f"edit_desc_{campaign_id}")
+                    edit_channels_str = st.text_input("Channels (comma-separated)", value=', '.join(channels), key=f"edit_channels_{campaign_id}")
+
+                    col_buttons = st.columns(2)
+                    if col_buttons[0].form_submit_button("Update"):
+                        edit_channels = [c.strip() for c in edit_channels_str.split(',')]
+                        backend_fin.update_campaign(campaign_id, edit_name, edit_budget, edit_start_date, edit_end_date, edit_description, edit_channels)
+                        st.success(f"Campaign '{edit_name}' updated successfully!")
+                        st.experimental_rerun()
+                    if col_buttons[1].form_submit_button("Delete"):
+                        backend_fin.delete_campaign(campaign_id)
+                        st.success(f"Campaign '{name}' deleted.")
+                        st.experimental_rerun()
+    else:
+        st.info("No campaigns found.")
+
+
+# --- Customer Segmentation Page ---
+if st.session_state.page == 'customers':
+    st.header("👥 Customer Segmentation")
+
+    st.subheader("Add New Customer")
+    with st.form(key="create_customer_form"):
+        name = st.text_input("Customer Name")
+        email = st.text_input("Email", help="Must be a unique email address.")
+        demographics = st.text_area("Demographics (e.g., location, interests)")
+        if st.form_submit_button("Add Customer"):
+            if name and email:
+                if backend_fin.create_customer(name, email, demographics):
+                    st.success(f"Customer '{name}' added!")
+                    st.experimental_rerun()
+                else:
+                    st.error("Email address already exists. Please use a unique email.")
+            else:
+                st.error("Name and Email are required fields.")
+    
+    st.subheader("Existing Customers")
+    customers = backend_fin.read_customers()
+    if customers:
+        df = pd.DataFrame(customers, columns=["ID", "Name", "Email", "Demographics"])
+        st.dataframe(df)
+        
+        # Simple customer search and update/delete
+        st.subheader("Update/Delete Customer")
+        customer_to_edit = st.selectbox("Select a customer to edit/delete", options=[c[0] for c in customers], format_func=lambda x: f"{df.loc[df['ID'] == x, 'Name'].iloc[0]} ({x})")
+        
+        if customer_to_edit:
+            selected_customer = df[df['ID'] == customer_to_edit].iloc[0]
+            with st.form(key=f"edit_customer_form"):
+                edit_name = st.text_input("Name", value=selected_customer['Name'])
+                edit_email = st.text_input("Email", value=selected_customer['Email'])
+                edit_demographics = st.text_area("Demographics", value=selected_customer['Demographics'])
+                
+                col_buttons = st.columns(2)
+                if col_buttons[0].form_submit_button("Update Customer"):
+                    backend_fin.update_customer(customer_to_edit, edit_name, edit_email, edit_demographics)
+                    st.success("Customer updated successfully!")
+                    st.experimental_rerun()
+                if col_buttons[1].form_submit_button("Delete Customer"):
+                    backend_fin.delete_customer(customer_to_edit)
+                    st.success("Customer deleted successfully.")
+                    st.experimental_rerun()
+    else:
+        st.info("No customers found.")
+
+
+# --- Business Insights Page ---
+if st.session_state.page == 'insights':
+    st.header("📈 Business Insights")
+    st.write("Leveraging aggregate functions to provide key insights.")
+    
+    insights = backend_fin.get_business_insights()
+    
+    if insights:
+        col1, col2 = st.columns(2)
+        with col1:
+            st.metric("Total Campaigns", insights.get('total_campaigns', 0))
+            st.metric("Total Customers", insights.get('total_customers', 0))
+            st.metric("Total Emails Sent", insights.get('total_emails_sent', 0))
+        with col2:
+            st.metric("Average Campaign Budget", f"${insights.get('avg_budget', 0):.2f}")
+            st.metric("Maximum Campaign Budget", f"${insights.get('max_budget', 0):.2f}")
+            st.metric("Minimum Campaign Budget", f"${insights.get('min_budget', 0):.2f}")
+            
+        avg_open_rate = insights.get('avg_open_rate')
+        if avg_open_rate is not None:
+            st.metric("Average Open Rate", f"{avg_open_rate * 100:.2f}%")
+        else:
+            st.info("No email performance data available for open rate calculation.")
+    else:
+        st.error("Could not retrieve business insights. Please check your database connection.")
